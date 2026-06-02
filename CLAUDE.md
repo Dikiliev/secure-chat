@@ -72,6 +72,20 @@ npm run build            # сборка всех воркспейсов
 2. Если трогал сервер: `npm run migrate` + `npm run test:server` (нужен Postgres).
 3. Если трогал клиент: `npm run build --workspace client` (typecheck + бандл).
 
+## UI / дизайн клиента
+
+Скилл taste-skill установлен локально: `.claude/skills/taste-skill/SKILL.md`.
+
+- **Шрифт:** Inter (Google Fonts, подключён в `client/index.html`); задан в `tailwind.config.js`.
+- **Иконки:** только SVG — `client/src/components/Icons.tsx`. Emoji в UI запрещены.
+- **Accent:** единственный — indigo-600 (`#4F46E5`); использовать последовательно во всех
+  кнопках, focus-ring, иконках бренда. Второй акцент не вводить.
+- **Скругления:** единая система `rounded-xl` (поля, карточки) / `rounded-2xl` (модальные
+  карточки, кнопки submit, пузыри сообщений).
+- **Фавикон:** `client/public/favicon.svg` — щит с замком в indigo.
+- **Тёмная тема:** `darkMode: 'class'` в Tailwind; переключатель — `useStore(s => s.toggleTheme)`.
+  Тестировать в обоих режимах.
+
 ## Стиль / язык
 
 - Общение с пользователем — на русском. Комментарии в коде — на русском.

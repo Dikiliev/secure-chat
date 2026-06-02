@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, type FormEvent } from 'react';
 import { useStore } from '../store';
 import type { MessageRecord } from '../services/localdb';
+import { ChevronLeftIcon, LockIcon, KeyIcon, CheckCircleIcon, SendIcon } from '../components/Icons';
 
 export default function Dialog() {
   const activeChatId = useStore((s) => s.activeChatId);
@@ -33,61 +34,89 @@ export default function Dialog() {
 
   if (!chat) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <button onClick={() => setView('list')} className="text-indigo-600">
-          ← К списку чатов
+      <div className="flex h-full items-center justify-center bg-white dark:bg-slate-900">
+        <button
+          onClick={() => setView('list')}
+          className="flex items-center gap-1.5 text-sm text-indigo-600 dark:text-indigo-400"
+        >
+          <ChevronLeftIcon className="h-4 w-4" />
+          К списку чатов
         </button>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col">
+    <div className="mx-auto flex h-full max-w-2xl flex-col bg-white dark:bg-slate-900">
       {/* Шапка */}
-      <header className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-700">
-        <button onClick={() => setView('list')} className="text-sm text-indigo-600">
-          ← Назад
+      <header className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+        <button
+          onClick={() => setView('list')}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+        >
+          <ChevronLeftIcon className="h-5 w-5" />
         </button>
-        <div className="text-center">
-          <div className="flex items-center gap-1 font-medium">
-            <span title="E2EE-шифрование всегда активно">🔒</span>
-            {peer}
-            {verified && <span title="Контакт подтверждён">✔️</span>}
+
+        <div className="min-w-0 flex-1 text-center">
+          <div className="flex items-center justify-center gap-1.5">
+            <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-50">
+              {peer}
+            </span>
+            {verified && (
+              <span title="Контакт подтверждён">
+                <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-500" />
+              </span>
+            )}
+            <span title="E2EE шифрование активно">
+              <LockIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+            </span>
           </div>
-          <div className="text-xs text-slate-400">
-            {presence[peer] ? '● онлайн' : '○ офлайн'} · сквозное шифрование
+          <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 dark:text-slate-500">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${presence[peer] ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`}
+            />
+            <span>{presence[peer] ? 'в сети' : 'не в сети'}</span>
+            <span className="text-slate-200 dark:text-slate-700">·</span>
+            <span>сквозное шифрование</span>
           </div>
         </div>
+
         <button
           onClick={() => setView('contact')}
-          className="text-sm text-indigo-600"
-          title="Сведения о контакте и отпечаток ключа"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+          title="Сведения о контакте"
         >
-          Ключ
+          <KeyIcon className="h-4 w-4" />
         </button>
       </header>
 
       {/* Сообщения */}
-      <div className="flex-1 space-y-2 overflow-y-auto p-4">
-        {messages.map((m, i) => (
-          <Bubble key={m.localId ?? m.serverId ?? i} message={m} />
-        ))}
-        <div ref={endRef} />
+      <div className="flex-1 overflow-y-auto px-4 py-4">
+        <div className="space-y-1.5">
+          {messages.map((m, i) => (
+            <Bubble key={m.localId ?? m.serverId ?? i} message={m} />
+          ))}
+          <div ref={endRef} />
+        </div>
       </div>
 
       {/* Ввод */}
-      <form onSubmit={onSend} className="flex gap-2 border-t border-slate-200 p-4 dark:border-slate-700">
+      <form
+        onSubmit={onSend}
+        className="flex items-end gap-2 border-t border-slate-100 px-4 py-3 dark:border-slate-800"
+      >
         <input
-          className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 outline-none focus:border-indigo-500 dark:border-slate-600 dark:bg-slate-700"
-          placeholder="Зашифрованное сообщение…"
+          className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 dark:focus:border-indigo-400"
+          placeholder="Сообщение..."
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
         <button
           type="submit"
-          className="rounded-lg bg-indigo-600 px-4 font-medium text-white hover:bg-indigo-700"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white transition hover:bg-indigo-500 active:scale-95 disabled:opacity-50"
+          disabled={!text.trim()}
         >
-          Отправить
+          <SendIcon className="h-4 w-4" />
         </button>
       </form>
     </div>
@@ -99,18 +128,26 @@ function Bubble({ message }: { message: MessageRecord }) {
   return (
     <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
       <div
-        className={`max-w-[75%] rounded-2xl px-3 py-2 ${
+        className={`max-w-[75%] rounded-2xl px-3.5 py-2 ${
           out
             ? 'bg-indigo-600 text-white'
-            : 'bg-white text-slate-900 dark:bg-slate-700 dark:text-slate-100'
+            : 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
         }`}
       >
-        <div className="whitespace-pre-wrap break-words">{message.plaintext}</div>
-        <div className={`mt-1 text-right text-[10px] ${out ? 'text-indigo-200' : 'text-slate-400'}`}>
-          {new Date(message.createdAt).toLocaleTimeString('ru-RU', {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
+        <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+          {message.plaintext}
+        </div>
+        <div
+          className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${
+            out ? 'text-indigo-200' : 'text-slate-400 dark:text-slate-500'
+          }`}
+        >
+          <span>
+            {new Date(message.createdAt).toLocaleTimeString('ru-RU', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+          </span>
           {out && <StatusTick status={message.status} />}
         </div>
       </div>
@@ -119,14 +156,8 @@ function Bubble({ message }: { message: MessageRecord }) {
 }
 
 function StatusTick({ status }: { status: MessageRecord['status'] }) {
-  // ✓ отправлено · ✓✓ доставлено · ✓✓ (голубые) прочитано
   if (status === 'read')
-    return (
-      <span title="Прочитано" className="text-sky-300">
-        {' '}
-        ✓✓
-      </span>
-    );
-  if (status === 'delivered') return <span title="Доставлено"> ✓✓</span>;
-  return <span title="Отправлено"> ✓</span>;
+    return <span title="Прочитано" className="text-sky-300">✓✓</span>;
+  if (status === 'delivered') return <span title="Доставлено">✓✓</span>;
+  return <span title="Отправлено">✓</span>;
 }
