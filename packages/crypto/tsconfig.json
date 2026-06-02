@@ -1,8 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "dist",
+    "module": "commonjs",
+    "outDir": "dist/cjs",
     "rootDir": "src",
+    "declaration": true,
     "lib": ["ES2022", "DOM"]
   },
   "include": ["src/**/*"],
