@@ -1,0 +1,48 @@
+# Нагрузочный тест SecureChat (раздел 9 ТЗ).
+# Сценарии: 50 / 100 / 200 WebSocket-клиентов, 5 сообщений/с/клиент.
+# Целевые показатели (таблица 7 ВКР): p50 latency ≤ 500 мс, CPU ≤ 80 %, ошибки ≤ 1 %.
+#
+# Запуск: npm run loadtest   (из каталога server/)
+# Перед запуском поднимите PostgreSQL и сервер (см. README).
+#
+# Каждая фаза набирает соответствующее число одновременных WS-клиентов.
+# Закомментируйте/раскомментируйте фазы, чтобы прогнать 50, 100 или 200.
+
+config:
+  target: "http://localhost:3000"
+  phases:
+    # 50 клиентов
+    - duration: 30
+      arrivalRate: 5
+      name: "Прогрев до ~50 клиентов"
+    # 100 клиентов — раскомментируйте для отдельного прогона
+    # - duration: 30
+    #   arrivalRate: 10
+    #   name: "До ~100 клиентов"
+    # 200 клиентов — раскомментируйте для отдельного прогона
+    # - duration: 40
+    #   arrivalRate: 20
+    #   name: "До ~200 клиентов"
+  processor: "./processor.js"
+  socketio:
+    transports: ["websocket"]
+    extraHeaders:
+      Authorization: "Bearer {{ token }}"
+
+scenarios:
+  - name: "WS-клиент: 5 сообщений/с"
+    engine: socketio
+    beforeScenario: "setupUser"
+    flow:
+      # 25 сообщений с паузой 0.2 c ≈ 5 сообщений/с в течение ~5 c.
+      - loop:
+          - emit:
+              channel: "message:send"
+              data:
+                chatId: "{{ chatId }}"
+                ephemeralPub: "{{ ephemeralPub }}"
+                nonce: "{{ nonce }}"
+                ciphertext: "{{ ciphertext }}"
+                signature: "{{ signature }}"
+          - think: 0.2
+        count: 25
