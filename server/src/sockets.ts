@@ -94,6 +94,17 @@ export function setupSockets(io: Server): void {
     await usersRepo.updateLastSeen(userId);
     await broadcastPresence(io, userId, me, true);
 
+    // Отправить текущему сокету актуальные статусы всех его контактов.
+    const myChats = await chatsRepo.listForUser(userId);
+    for (const chat of myChats) {
+      const peerId = await chatsRepo.getPeerId(chat.chatId, userId);
+      if (peerId) {
+        const peerUsername = await getUsername(peerId);
+        const peerOnline = await isOnline(io, peerId);
+        socket.emit(peerOnline ? 'presence:online' : 'presence:offline', { username: peerUsername });
+      }
+    }
+
     // Отметить доставленными недоставленные сообщения, адресованные пользователю.
     await markIncomingDelivered(userId);
 
