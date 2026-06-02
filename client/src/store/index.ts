@@ -59,7 +59,7 @@ interface State {
   setError: (error: string | null) => void;
   toggleTheme: () => void;
 
-  openChat: (peerUsername: string) => Promise<void>;
+  openChat: (peerUsername: string, existingChatId?: string) => Promise<void>;
   loadChats: () => Promise<void>;
   sendText: (text: string) => Promise<void>;
   verifyContact: (username: string, verified: boolean) => Promise<void>;
@@ -251,7 +251,19 @@ export const useStore = create<State>((set, get) => ({
 
   async loadChats() {
     const list = await api.listChats();
-    const chats: ChatMeta[] = list.map((c: ChatListItem) => ({
+
+    // Дедупликация: из-за старого бага в findDirectChat в БД могут быть
+    // дублирующие чаты для одной пары пользователей. Оставляем наименьший
+    // chatId (наиболее старый — с историей сообщений).
+    const oldest = new Map<string, ChatListItem>();
+    for (const c of list) {
+      const prev = oldest.get(c.peerUsername);
+      if (!prev || BigInt(c.chatId) < BigInt(prev.chatId)) {
+        oldest.set(c.peerUsername, c);
+      }
+    }
+
+    const chats: ChatMeta[] = [...oldest.values()].map((c) => ({
       chatId: c.chatId,
       peerUsername: c.peerUsername,
     }));
@@ -262,18 +274,26 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  async openChat(peerUsername) {
+  async openChat(peerUsername, existingChatId) {
     set({ busy: true, error: null });
     try {
-      const { chatId } = await api.createChat(peerUsername);
-      await ensureContact(get, set, peerUsername);
+      let chatId: string;
 
-      // Зарегистрировать чат в списке, если новый.
-      set((s) =>
-        s.chats.some((c) => c.chatId === chatId)
-          ? {}
-          : { chats: [{ chatId, peerUsername }, ...s.chats] },
-      );
+      if (existingChatId) {
+        // Открываем уже известный чат — не трогаем сервер лишний раз.
+        chatId = existingChatId;
+        await ensureContact(get, set, peerUsername);
+      } else {
+        // Новый чат: идемпотентно найти или создать на сервере.
+        ({ chatId } = await api.createChat(peerUsername));
+        await ensureContact(get, set, peerUsername);
+        // Добавить в список, если действительно новый.
+        set((s) =>
+          s.chats.some((c) => c.chatId === chatId)
+            ? {}
+            : { chats: [{ chatId, peerUsername }, ...s.chats] },
+        );
+      }
 
       set({ activeChatId: chatId, view: 'dialog' });
 

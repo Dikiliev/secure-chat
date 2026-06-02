@@ -3,16 +3,20 @@ import { query } from '../db';
 /**
  * Находит личный чат (ровно из двух участников) между двумя пользователями.
  * Возвращает chatId или null.
+ *
+ * Старый вариант через HAVING COUNT(*) был сломан: self-join оставлял ровно
+ * одну строку на чат, поэтому COUNT(*) всегда == 1, а условие 1 == total(2)
+ * никогда не выполнялось → функция всегда возвращала null → каждый openChat
+ * создавал новый дубль.
  */
 export async function findDirectChat(userA: string, userB: string): Promise<string | null> {
   const { rows } = await query<{ chat_id: string }>(
-    `SELECT cm.chat_id
-       FROM chat_members cm
-       JOIN chat_members cm2 ON cm.chat_id = cm2.chat_id
-      WHERE cm.user_id = $1 AND cm2.user_id = $2
-      GROUP BY cm.chat_id
-     HAVING COUNT(*) = (SELECT COUNT(*) FROM chat_members x WHERE x.chat_id = cm.chat_id)
-        AND (SELECT COUNT(*) FROM chat_members x WHERE x.chat_id = cm.chat_id) = 2
+    `SELECT a.chat_id
+       FROM chat_members a
+       JOIN chat_members b ON a.chat_id = b.chat_id AND b.user_id = $2
+      WHERE a.user_id = $1
+        AND (SELECT COUNT(*) FROM chat_members WHERE chat_id = a.chat_id) = 2
+      ORDER BY a.chat_id
       LIMIT 1`,
     [userA, userB],
   );

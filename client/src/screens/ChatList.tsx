@@ -78,7 +78,7 @@ export default function ChatList() {
         {chats.map((c) => (
           <li key={c.chatId}>
             <button
-              onClick={() => openChat(c.peerUsername)}
+              onClick={() => void openChat(c.peerUsername, c.chatId)}
               className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-slate-200 dark:hover:bg-slate-700"
             >
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 font-bold text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200">
