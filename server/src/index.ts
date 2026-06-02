@@ -6,6 +6,7 @@ import { config } from './config';
 import { createApp } from './app';
 import { setupSockets } from './sockets';
 import { sodiumReady } from './sodium';
+import { deleteExpiredSessions } from './repositories/sessions';
 
 async function main(): Promise<void> {
   // Инициализируем libsodium до приёма запросов (Argon2id, токены).
@@ -41,6 +42,13 @@ async function main(): Promise<void> {
       console.log('TLS не настроен — для продакшна задайте TLS_CERT_PATH/TLS_KEY_PATH (см. README).');
     }
   });
+
+  // Раз в час удаляем просроченные сессии из БД.
+  setInterval(() => {
+    deleteExpiredSessions().catch((err) =>
+      console.error('deleteExpiredSessions error:', err),
+    );
+  }, 60 * 60 * 1000);
 }
 
 main().catch((err) => {

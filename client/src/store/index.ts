@@ -67,6 +67,8 @@ interface State {
 }
 
 const THEME_KEY = 'securechat-theme';
+const SESSION_TOKEN_KEY = 'sc-token';
+const SESSION_USERNAME_KEY = 'sc-username';
 
 function applyTheme(theme: Theme): void {
   const root = document.documentElement;
@@ -96,6 +98,12 @@ export const useStore = create<State>((set, get) => ({
     applyTheme(theme);
     const hasAccount = await db.hasIdentity();
     const contacts = await db.listContacts();
+
+    // Восстанавливаем токен в памяти api.ts: при повторном входе после F5
+    // login() проверит его валидность и переиспользует, если токен ещё жив.
+    const savedToken = localStorage.getItem(SESSION_TOKEN_KEY);
+    if (savedToken) setToken(savedToken);
+
     set({
       ready: true,
       theme,
@@ -145,19 +153,59 @@ export const useStore = create<State>((set, get) => ({
         throw new Error('Неверный пароль');
       }
 
-      const { token } = await api.login(username, password);
+      // Пробуем переиспользовать сохранённый токен (срок жизни 24 ч).
+      // Если он ещё валиден — не создаём новую сессию на сервере.
+      let token: string;
+      const savedToken = localStorage.getItem(SESSION_TOKEN_KEY);
+      if (savedToken) {
+        setToken(savedToken);
+        try {
+          await api.listChats(); // проверяем токен; результат не нужен — loadChats вызовется ниже
+          token = savedToken;
+        } catch {
+          // Токен истёк или недействителен — получаем новый
+          setToken(null);
+          ({ token } = await api.login(username, password));
+          localStorage.setItem(SESSION_TOKEN_KEY, token);
+          localStorage.setItem(SESSION_USERNAME_KEY, username);
+        }
+      } else {
+        ({ token } = await api.login(username, password));
+        localStorage.setItem(SESSION_TOKEN_KEY, token);
+        localStorage.setItem(SESSION_USERNAME_KEY, username);
+      }
+
       setToken(token);
       set({ session: { username, token, keys }, view: 'list', error: null });
 
       // Подключаем сокет и подгружаем чаты.
       connectSocket(token, {
-        onMessageNew: (msg) => void handleIncoming(get, set, msg),
-        onReadAck: (messageId) => void handleReadAck(get, set, messageId),
+        onMessageNew: (msg) =>
+          handleIncoming(get, set, msg).catch((err) =>
+            console.error('handleIncoming error:', err),
+          ),
+        onReadAck: (messageId) =>
+          handleReadAck(get, set, messageId).catch((err) =>
+            console.error('handleReadAck error:', err),
+          ),
         onPresence: (user, online) =>
           set((s) => ({ presence: { ...s.presence, [user]: online } })),
         onConnectionChange: (connected) => {
           set({ connected });
           if (connected) void resyncAll(get, set);
+        },
+        onConnectError: (err) => {
+          console.error('Socket connection error:', err.message);
+          // Если сервер отверг токен — сбрасываем кеш, чтобы при следующем
+          // входе пользователь получил свежий токен через /login.
+          if (
+            err.message === 'Недействительный токен' ||
+            err.message === 'Требуется токен'
+          ) {
+            localStorage.removeItem(SESSION_TOKEN_KEY);
+            localStorage.removeItem(SESSION_USERNAME_KEY);
+          }
+          set((s) => ({ error: s.error ?? `Ошибка соединения: ${err.message}` }));
         },
       });
 
@@ -173,6 +221,8 @@ export const useStore = create<State>((set, get) => ({
   logout() {
     disconnectSocket();
     setToken(null);
+    localStorage.removeItem(SESSION_TOKEN_KEY);
+    localStorage.removeItem(SESSION_USERNAME_KEY);
     set({
       session: null,
       view: 'login',
@@ -376,12 +426,19 @@ async function handleIncoming(get: Get, set: Set, msg: WireMessage): Promise<voi
 
   const contact = await ensureContact(get, set, peer);
   await ingestWire(get, set, msg, contact, session.keys, peer);
+  // Обновляем UI после того, как сообщение записано в IndexedDB.
+  refreshChatFromDb(set, msg.chatId);
 }
 
-/** Расшифровать и сохранить одно входящее сообщение, отметить прочитанным если чат открыт. */
+/**
+ * Расшифровать и сохранить одно сообщение в IndexedDB.
+ * НЕ вызывает refreshChatFromDb — это ответственность caller'а,
+ * чтобы избежать гонки: N параллельных fire-and-forget читалок могут
+ * затереть состояние более свежей версией с меньшим числом сообщений.
+ */
 async function ingestWire(
   get: Get,
-  set: Set,
+  _set: Set,
   msg: WireMessage,
   contact: db.ContactRecord,
   keys: SessionKeys,
@@ -401,10 +458,9 @@ async function ingestWire(
     );
   } catch {
     // Не удалось расшифровать как входящее — вероятно, это наше исходящее
-    // (зашифровано для собеседника). Обновим лишь статус по delivered/read.
+    // (зашифровано для собеседника). Обновим лишь статус delivered/read.
     if (msg.read) await db.updateMessageStatus(msg.id, 'read');
     else if (msg.delivered) await db.updateMessageStatus(msg.id, 'delivered');
-    refreshChatFromDb(set, msg.chatId);
     return;
   }
 
@@ -417,7 +473,6 @@ async function ingestWire(
     status: 'delivered',
   };
   await db.appendMessage(record);
-  refreshChatFromDb(set, msg.chatId);
 
   // Если диалог открыт — отметить прочитанным.
   if (get().activeChatId === msg.chatId) {
@@ -463,8 +518,12 @@ async function syncChat(get: Get, set: Set, chatId: string): Promise<void> {
 
 /** После восстановления соединения — догрузить недоставленное по всем чатам. */
 async function resyncAll(get: Get, set: Set): Promise<void> {
-  await get().loadChats();
-  for (const chat of get().chats) {
-    await syncChat(get, set, chat.chatId);
+  try {
+    await get().loadChats();
+    for (const chat of get().chats) {
+      await syncChat(get, set, chat.chatId);
+    }
+  } catch (err) {
+    console.error('resyncAll error:', err);
   }
 }

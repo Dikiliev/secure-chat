@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { useStore } from '../store';
 
 export default function Login() {
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(
+    () => localStorage.getItem('sc-username') ?? '',
+  );
   const [password, setPassword] = useState('');
   const login = useStore((s) => s.login);
   const setView = useStore((s) => s.setView);

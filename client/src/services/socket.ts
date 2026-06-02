@@ -8,6 +8,7 @@ export interface SocketHandlers {
   onReadAck: (messageId: string) => void;
   onPresence: (username: string, online: boolean) => void;
   onConnectionChange: (connected: boolean) => void;
+  onConnectError?: (err: Error) => void;
 }
 
 let socket: Socket | null = null;
@@ -23,7 +24,10 @@ export function connectSocket(token: string, handlers: SocketHandlers): Socket {
 
   socket.on('connect', () => handlers.onConnectionChange(true));
   socket.on('disconnect', () => handlers.onConnectionChange(false));
-  socket.on('connect_error', () => handlers.onConnectionChange(false));
+  socket.on('connect_error', (err: Error) => {
+    handlers.onConnectionChange(false);
+    handlers.onConnectError?.(err);
+  });
 
   socket.on('message:new', (msg: WireMessage) => handlers.onMessageNew(msg));
   socket.on('message:read_ack', (data: { messageId: string }) =>
