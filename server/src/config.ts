@@ -5,7 +5,7 @@ export const config = {
   port: Number(process.env.PORT ?? 3000),
   databaseUrl:
     process.env.DATABASE_URL ??
-    'postgres://securechat:securechat@localhost:5433/securechat',
+    'postgres://securechat:securechat@localhost:5432/securechat',
   /** Срок жизни токена сессии — 24 часа (раздел 8 ТЗ). */
   tokenTtlMs: 24 * 60 * 60 * 1000,
   /** Лимит запросов на /api/login: не более 20/мин на IP (раздел 8 ТЗ). */

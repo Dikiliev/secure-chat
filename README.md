@@ -42,14 +42,24 @@ npm run build --workspace packages/crypto   # собрать крипто-ядр
 
 ### 1. База данных
 
-```bash
-docker compose up -d          # поднимет PostgreSQL 16
-npm run migrate               # применит миграции (server/migrations/001_init.sql)
+По умолчанию проект подключается к **локальному PostgreSQL на порту 5432** (роль и БД
+`securechat`). Один раз создайте роль и базу (через суперпользователя `postgres`):
+
+```sql
+CREATE ROLE securechat LOGIN PASSWORD 'securechat';
+CREATE DATABASE securechat OWNER securechat;
 ```
 
-> Контейнер слушает **хостовый порт 5433** (чтобы не конфликтовать с локально
-> установленным PostgreSQL на 5432). Это уже учтено в `DATABASE_URL` по умолчанию.
-> Переопределить можно через `server/.env` (см. `server/.env.example`).
+Затем примените миграции:
+
+```bash
+npm run migrate               # server/migrations/001_init.sql
+```
+
+> Альтернатива — поднять PostgreSQL в Docker: `docker compose up -d`. Контейнер слушает
+> **хостовый порт 5433** (чтобы не конфликтовать с локальным PG на 5432); в этом случае
+> задайте `DATABASE_URL=postgres://securechat:securechat@localhost:5433/securechat` в
+> `server/.env` (см. `server/.env.example`).
 
 ### 2. Сервер
 
