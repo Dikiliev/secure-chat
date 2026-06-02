@@ -69,6 +69,8 @@ interface State {
 const THEME_KEY = 'securechat-theme';
 const SESSION_TOKEN_KEY = 'sc-token';
 const SESSION_USERNAME_KEY = 'sc-username';
+// Ключи кешируются в sessionStorage: переживают F5, но не закрытие вкладки.
+const SESSION_KEYS_KEY = 'sc-keys';
 
 function applyTheme(theme: Theme): void {
   const root = document.documentElement;
@@ -98,18 +100,84 @@ export const useStore = create<State>((set, get) => ({
     applyTheme(theme);
     const hasAccount = await db.hasIdentity();
     const contacts = await db.listContacts();
+    const contactsMap = Object.fromEntries(contacts.map((c) => [c.username, c]));
 
-    // Восстанавливаем токен в памяти api.ts: при повторном входе после F5
-    // login() проверит его валидность и переиспользует, если токен ещё жив.
-    const savedToken = localStorage.getItem(SESSION_TOKEN_KEY);
-    if (savedToken) setToken(savedToken);
+    const savedToken    = localStorage.getItem(SESSION_TOKEN_KEY);
+    const savedUsername = localStorage.getItem(SESSION_USERNAME_KEY);
+    const savedKeysJson = sessionStorage.getItem(SESSION_KEYS_KEY);
+
+    // sessionStorage хранит ключи через F5 (но не через закрытие вкладки).
+    // Если есть и токен, и ключи — восстанавливаем сессию без показа логина.
+    if (savedToken && savedUsername && savedKeysJson && hasAccount) {
+      try {
+        // Uint8Array сериализован как number[].
+        const raw = JSON.parse(savedKeysJson) as Record<string, number[]>;
+        const keys: SessionKeys = {
+          ed25519Priv: new Uint8Array(raw.ed25519Priv),
+          ed25519Pub:  new Uint8Array(raw.ed25519Pub),
+          x25519Priv:  new Uint8Array(raw.x25519Priv),
+          x25519Pub:   new Uint8Array(raw.x25519Pub),
+        };
+
+        setToken(savedToken);
+        await api.listChats(); // 401 → бросает, переходим в catch
+
+        set({
+          ready: true,
+          theme,
+          hasAccount,
+          view: 'list',
+          session: { username: savedUsername, token: savedToken, keys },
+          contacts: contactsMap,
+        });
+
+        connectSocket(savedToken, {
+          onMessageNew: (msg) =>
+            handleIncoming(get, set, msg).catch((e) =>
+              console.error('handleIncoming:', e),
+            ),
+          onReadAck: (messageId) =>
+            handleReadAck(get, set, messageId).catch((e) =>
+              console.error('handleReadAck:', e),
+            ),
+          onPresence: (user, online) =>
+            set((s) => ({ presence: { ...s.presence, [user]: online } })),
+          onConnectionChange: (connected) => {
+            set({ connected });
+            if (connected) void resyncAll(get, set);
+          },
+          onConnectError: (err) => {
+            console.error('Socket error:', err.message);
+            if (
+              err.message === 'Недействительный токен' ||
+              err.message === 'Требуется токен'
+            ) {
+              sessionStorage.removeItem(SESSION_KEYS_KEY);
+              localStorage.removeItem(SESSION_TOKEN_KEY);
+              localStorage.removeItem(SESSION_USERNAME_KEY);
+            }
+            set((s) => ({ error: s.error ?? `Ошибка соединения: ${err.message}` }));
+          },
+        });
+
+        await get().loadChats();
+        return; // сессия восстановлена — не показываем логин
+      } catch {
+        // Токен истёк или ошибка сети → сбрасываем ключевой кеш и идём на логин
+        sessionStorage.removeItem(SESSION_KEYS_KEY);
+        setToken(null);
+      }
+    } else if (savedToken) {
+      // Токен есть, но ключей нет (например, другая вкладка) — токен понадобится в login()
+      setToken(savedToken);
+    }
 
     set({
       ready: true,
       theme,
       hasAccount,
       view: hasAccount ? 'login' : 'register',
-      contacts: Object.fromEntries(contacts.map((c) => [c.username, c])),
+      contacts: contactsMap,
     });
   },
 
@@ -176,6 +244,16 @@ export const useStore = create<State>((set, get) => ({
       }
 
       setToken(token);
+      // Кешируем ключи для автовосстановления после F5.
+      sessionStorage.setItem(
+        SESSION_KEYS_KEY,
+        JSON.stringify({
+          ed25519Priv: Array.from(keys.ed25519Priv),
+          ed25519Pub:  Array.from(keys.ed25519Pub),
+          x25519Priv:  Array.from(keys.x25519Priv),
+          x25519Pub:   Array.from(keys.x25519Pub),
+        }),
+      );
       set({ session: { username, token, keys }, view: 'list', error: null });
 
       // Подключаем сокет и подгружаем чаты.
@@ -221,6 +299,7 @@ export const useStore = create<State>((set, get) => ({
   logout() {
     disconnectSocket();
     setToken(null);
+    sessionStorage.removeItem(SESSION_KEYS_KEY);
     localStorage.removeItem(SESSION_TOKEN_KEY);
     localStorage.removeItem(SESSION_USERNAME_KEY);
     set({
